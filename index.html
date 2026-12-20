@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hydrate</title>
+<meta name="claude:search" content="Hydrate is a water intake reminder app. You set a daily window and an interval, log glasses with one tap, and see a glass fill toward your daily goal. It previews phone-style notifications with Drank and Snooze buttons. Similar to Water Reminder or Plant Nags style hydration trackers.">
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9f2f5;--card:#fbfeff;--ink:#0e2a35;--mute:#58767f;--deep:#0a6785;--water:#4fb8d8;--line:#d2e2e8;--coral:#d4573b;--on:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a1a21;--card:#122832;--ink:#e3f1f5;--mute:#8fadb6;--deep:#5cc3e2;--water:#2f9bbf;--line:#21404b;--coral:#f0866d;--on:#06202b}}
+:root[data-theme="dark"]{--bg:#0a1a21;--card:#122832;--ink:#e3f1f5;--mute:#8fadb6;--deep:#5cc3e2;--water:#2f9bbf;--line:#21404b;--coral:#f0866d;--on:#06202b}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Familjen Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:17px;line-height:1.4}
+main{max-width:460px;margin:0 auto;padding:18px 18px 90px}
+h1{font-size:1.5rem;margin:0 0 2px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 18px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:8px;padding:10px 18px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line)}
+nav button{flex:1;max-width:220px}
+button{font:inherit;border:0;border-radius:14px;padding:13px 16px;cursor:pointer;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+button.pri,nav button.on{background:var(--deep);color:var(--on);border-color:var(--deep);font-weight:700}
+.hero{display:flex;gap:20px;align-items:center;margin-bottom:18px}
+.glass{width:120px;height:190px;flex:none}
+.big{font-size:2.6rem;font-weight:700;line-height:1;letter-spacing:-.02em}
+.unit{color:var(--mute);font-size:1rem;font-weight:400}
+.meta{color:var(--mute);margin-top:8px}
+.go{width:100%;font-size:1.1rem;padding:16px;border-radius:16px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:4px 16px;margin-bottom:16px}
+.box h2{font-size:1rem;margin:14px 0 2px;color:var(--mute);font-weight:500}
+input[type=time],input[type=number]{font:inherit;width:112px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);text-align:right}
+.seg,.days{display:flex;gap:6px}
+.seg button,.days button{padding:9px 12px;border-radius:10px}
+.days button{width:36px;padding:9px 0}
+.days button.on,.seg button.on{background:var(--deep);color:var(--on);border-color:var(--deep)}
+.x{padding:4px 10px;border-radius:8px;color:var(--mute)}
+.empty{color:var(--mute);padding:14px 0}
+#ntf{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top,0px));max-width:436px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);display:none;z-index:9}
+#ntf.show{display:block}
+#ntf b{display:block}
+#ntf .a{display:flex;gap:8px;margin-top:10px}
+#ntf .a button{flex:1;padding:10px}
+.note{color:var(--mute);font-size:.9rem;margin:0 0 16px}
+.warn{color:var(--coral)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="ntf" role="alert"></div>
+<main>
+  <h1>Hydrate</h1>
+  <p class="sub" id="sub"></p>
+  <section id="home"></section>
+  <section id="settings" hidden></section>
+</main>
+<nav>
+  <button id="tabHome" class="on">Today</button>
+  <button id="tabSet">Settings</button>
+</nav>
+<script>
+const $=s=>document.querySelector(s), K="hydrate-v1";
+let S={start:"07:00",end:"21:00",interval:60,mode:"track",goal:2500,glass:250,snooze:10,days:[1,1,1,1,1,1,1],log:{},skip:{},sn:null};
+try{const r=localStorage.getItem(K);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){};if(typeof resched==="function")resched()};
+const fired=new Set();
+const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const D=["S","M","T","W","T","F","S"];
+const dk=()=>{const d=new Date();return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()};
+const mins=t=>{const p=t.split(":");return +p[0]*60+ +p[1]};
+const fmt=m=>{const h=Math.floor(m/60),mm=m%60;return ((h+11)%12+1)+":"+String(mm).padStart(2,"0")+" "+(h>=12?"pm":"am")};
+const nowM=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
+const slots=()=>{const o=[];if(S.interval<5)return o;for(let m=mins(S.start);m<=mins(S.end);m+=S.interval)o.push(m);return o};
+const entries=()=>S.log[dk()]||[];
+const drunk=()=>entries().reduce((a,e)=>a+e.ml,0);
+const tracking=()=>S.mode==="track";
+const activeToday=()=>!!S.days[new Date().getDay()];
+const goalMet=()=>tracking()&&drunk()>=S.goal;
+const skipped=()=>S.skip[dk()]||[];
+const snoozeM=()=>S.sn&&S.sn.d===dk()&&S.sn.m>nowM()?S.sn.m:null;
+
+function nextSlot(){return slots().find(m=>m>nowM()&&!skipped().includes(m))}
+function nextReminder(){
+  if(!activeToday()||goalMet())return null;
+  const a=nextSlot(),b=snoozeM();
+  if(a==null&&b==null)return null;
+  if(a==null)return b; if(b==null)return a; return Math.min(a,b);
+}
+function drink(){
+  if(tracking()){const k=dk();(S.log[k]=S.log[k]||[]).push({t:Date.now(),ml:S.glass})}
+  const n=nextSlot();
+  if(n!=null){const k=dk();(S.skip[k]=S.skip[k]||[]).push(n)}
+  S.sn=null;hideN();save();render();
+}
+function snooze(){S.sn={d:dk(),m:nowM()+S.snooze};hideN();save();render()}
+function undo(i){entries().splice(i,1);save();render()}
+
+function showN(){
+  const el=$("#ntf");
+  el.innerHTML="<b>Time for water 💧</b><span class=\"meta\">"+(tracking()?(drunk()+" of "+S.goal+" ml so far"):"Have a glass now")+"</span><div class=\"a\"><button class=\"pri\" id=\"nd\">"+(tracking()?"Drank":"Dismiss")+"</button><button id=\"ns\">Snooze "+S.snooze+" min</button></div>";
+  el.classList.add("show");
+  $("#nd").onclick=()=>tracking()?drink():hideN();
+  $("#ns").onclick=snooze;
+}
+function hideN(){$("#ntf").classList.remove("show")}
+
+function tick(){
+  if(NATIVE){render();return}
+  if(!activeToday()||goalMet())return;
+  const n=nowM(),sn=S.sn&&S.sn.d===dk()?S.sn.m:null;
+  const due=slots().filter(m=>!skipped().includes(m)).concat(sn==null?[]:[sn]);
+  for(const m of due){
+    const key=dk()+"-"+m;
+    if(m<=n&&n-m<=1&&!fired.has(key)){fired.add(key);showN();break}
+  }
+  render();
+}
+
+function render(){
+  const k=dk(),nr=nextReminder(),pct=tracking()?Math.min(1,drunk()/S.goal):0;
+  $("#sub").textContent=fmt(mins(S.start))+" to "+fmt(mins(S.end))+", every "+S.interval+" min";
+  let status;
+  if(!activeToday())status="Reminders are off today.";
+  else if(goalMet())status="Goal reached. No more reminders today.";
+  else if(nr==null)status="No more reminders today.";
+  else status="Next reminder at "+fmt(nr)+".";
+  const h=170*pct, y=10+170-h;
+  const glass="<svg class=\"glass\" viewBox=\"0 0 120 190\" aria-hidden=\"true\"><defs><clipPath id=\"c\"><path d=\"M14 10h92l-10 164a10 10 0 0 1-10 9H34a10 10 0 0 1-10-9z\"/></clipPath></defs><g clip-path=\"url(#c)\"><rect x=\"0\" y=\"10\" width=\"120\" height=\"180\" fill=\"var(--card)\"/><rect x=\"0\" y=\""+y+"\" width=\"120\" height=\""+(h+20)+"\" fill=\"var(--water)\" style=\"transition:y .6s ease,height .6s ease\"/></g><path d=\"M14 10h92l-10 164a10 10 0 0 1-10 9H34a10 10 0 0 1-10-9z\" fill=\"none\" stroke=\"var(--deep)\" stroke-width=\"4\" stroke-linejoin=\"round\"/></svg>";
+  let hero;
+  if(tracking()){
+    hero="<div class=\"hero\">"+glass+"<div><div class=\"big\">"+drunk()+"<span class=\"unit\"> ml</span></div><div class=\"meta\">of "+S.goal+" ml goal</div><div class=\"meta\">"+status+"</div></div></div>"
+    +"<button class=\"pri go\" id=\"dr\">I drank "+S.glass+" ml</button>";
+  } else {
+    hero="<div class=\"hero\">"+glass+"<div><div class=\"big\">"+(nr==null?"Done":fmt(nr))+"</div><div class=\"meta\">"+status+"</div></div></div>";
+  }
+  let log="";
+  if(tracking()){
+    const e=entries();
+    log="<div class=\"box\"><h2>Today’s log</h2>"+(e.length?e.map((x,i)=>{const d=new Date(x.t);return "<div class=\"row\"><span>"+fmt(d.getHours()*60+d.getMinutes())+"</span><span>"+x.ml+" ml</span><button class=\"x\" data-u=\""+i+"\" aria-label=\"Remove entry\">Remove</button></div>"}).join(""):"<div class=\"empty\">Nothing logged yet. Tap the button when you drink.</div>")+"</div>";
+  }
+  $("#home").innerHTML=hero+log;
+  const b=$("#dr");if(b)b.onclick=drink;
+  document.querySelectorAll("[data-u]").forEach(x=>x.onclick=()=>undo(+x.dataset.u));
+  renderSet();
+}
+
+function renderSet(){
+  const f=document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#settings");
+  if(f&&document.activeElement.tagName==="INPUT")return;
+  const t=tracking();
+  $("#settings").innerHTML=
+  "<div class=\"box\"><h2>Schedule</h2>"
+  +"<div class=\"row\"><label for=\"s1\">Start</label><input id=\"s1\" type=\"time\" value=\""+S.start+"\"></div>"
+  +"<div class=\"row\"><label for=\"s2\">End</label><input id=\"s2\" type=\"time\" value=\""+S.end+"\"></div>"
+  +"<div class=\"row\"><label for=\"s3\">Every (minutes)</label><input id=\"s3\" type=\"number\" min=\"30\" step=\"15\" value=\""+S.interval+"\"></div>"
+  +"<div class=\"row\"><label for=\"s4\">Snooze (minutes)</label><input id=\"s4\" type=\"number\" min=\"5\" step=\"5\" value=\""+S.snooze+"\"></div>"
+  +"<div class=\"row\"><span>Active days</span><span class=\"days\">"+D.map((d,i)=>"<button data-d=\""+i+"\" class=\""+(S.days[i]?"on":"")+"\" aria-pressed=\""+!!S.days[i]+"\">"+d+"</button>").join("")+"</span></div></div>"
+  +"<div class=\"box\"><h2>Mode</h2><div class=\"row\"><span class=\"seg\"><button data-m=\"track\" class=\""+(t?"on":"")+"\">Reminders and tracking</button><button data-m=\"remind\" class=\""+(t?"":"on")+"\">Reminders only</button></span></div>"
+  +(t?"<div class=\"row\"><label for=\"s5\">Daily goal (ml)</label><input id=\"s5\" type=\"number\" min=\"500\" step=\"100\" value=\""+S.goal+"\"></div><div class=\"row\"><label for=\"s6\">Glass size (ml)</label><input id=\"s6\" type=\"number\" min=\"50\" step=\"50\" value=\""+S.glass+"\"></div>":"")+"</div>"
+  +(NATIVE?"<p class=\"note\">If reminders arrive late: Settings, Apps, Hydrate, Battery, then choose Unrestricted. Open the app once a week to keep reminders scheduled.</p>":"<p class=\"note\">Browser preview: real notifications work in the installed app.</p>")
+  +"<button id=\"pv\" class=\"go\">Preview a notification</button>"
+  +"<div id=\"err\" class=\"note warn\"></div>";
+  const bind=(id,fn)=>{const e=$(id);if(e)e.onchange=()=>{fn(e.value);save();render()}};
+  bind("#s1",v=>{if(v)S.start=v}); bind("#s2",v=>{if(v)S.end=v});
+  bind("#s3",v=>{S.interval=Math.max(30,Math.round(+v)||60)}); bind("#s4",v=>{S.snooze=Math.max(5,Math.round(+v)||10)});
+  bind("#s5",v=>{S.goal=Math.max(500,Math.round(+v)||2500)}); bind("#s6",v=>{S.glass=Math.max(50,Math.round(+v)||250)});
+  document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{S.days[+b.dataset.d]=S.days[+b.dataset.d]?0:1;save();render()});
+  document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;save();render()});
+  $("#pv").onclick=()=>NATIVE?testN():showN();
+  if(mins(S.end)<=mins(S.start))$("#err").textContent="The end time must be later than the start time.";
+}
+
+function tab(h){$("#home").hidden=!h;$("#settings").hidden=h;$("#tabHome").className=h?"on":"";$("#tabSet").className=h?"":"on";window.scrollTo(0,0)}
+$("#tabHome").onclick=()=>tab(true);$("#tabSet").onclick=()=>tab(false);
+
+const N=NATIVE?Capacitor.Plugins.LocalNotifications:null, APP=NATIVE?Capacitor.Plugins.App:null;
+async function testN(){
+  if(!N)return;
+  try{await N.schedule({notifications:[{id:9998,title:"Time for water 💧",body:"Test reminder",schedule:{at:new Date(Date.now()+4000),allowWhileIdle:true},channelId:"water",actionTypeId:"WATER"}]})}catch(e){}
+}
+async function resched(){
+  if(!N)return;
+  try{
+    const pend=await N.getPending();
+    if(pend.notifications.length)await N.cancel({notifications:pend.notifications.filter(n=>n.id!==9998)});
+    const list=[],now=new Date(),sl=slots();
+    for(let d=0;d<7;d++){
+      const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()+d);
+      if(!S.days[day.getDay()])continue;
+      if(d===0&&goalMet())continue;
+      sl.forEach((m,i)=>{
+        if(d===0&&skipped().includes(m))return;
+        const at=new Date(day.getFullYear(),day.getMonth(),day.getDate(),0,m);
+        if(at<=now)return;
+        list.push({id:1000+d*100+i,title:"Time for water 💧",body:"Have a glass of water.",schedule:{at:at,allowWhileIdle:true},channelId:"water",actionTypeId:"WATER"});
+      });
+    }
+    const sn=snoozeM();
+    if(sn!=null)list.push({id:9999,title:"Time for water 💧",body:"Snooze is over.",schedule:{at:new Date(now.getFullYear(),now.getMonth(),now.getDate(),0,sn),allowWhileIdle:true},channelId:"water",actionTypeId:"WATER"});
+    if(list.length)await N.schedule({notifications:list});
+  }catch(e){}
+}
+async function setupNative(){
+  if(!N)return;
+  try{
+    await N.createChannel({id:"water",name:"Water reminders",importance:4,vibration:true});
+    await N.registerActionTypes({types:[{id:"WATER",actions:[{id:"drank",title:"Drank"},{id:"snooze",title:"Snooze"}]}]});
+    N.addListener("localNotificationActionPerformed",e=>{
+      if(e.actionId==="drank"){tracking()?drink():resched()}
+      else if(e.actionId==="snooze"){snooze()}
+      if(APP&&APP.minimizeApp&&(e.actionId==="drank"||e.actionId==="snooze"))setTimeout(()=>APP.minimizeApp(),300);
+    });
+    if(APP)APP.addListener("resume",()=>{resched();render()});
+    const p=await N.checkPermissions();
+    if(p.display!=="granted")await N.requestPermissions();
+    try{const x=await N.checkExactNotificationSetting();if(x.exact_alarm!=="granted")await N.changeExactNotificationSetting()}catch(e){}
+    await resched();
+  }catch(e){}
+}
+setupNative();
+render();setInterval(tick,20000);tick();
+</script>
+</body>
+</html>
